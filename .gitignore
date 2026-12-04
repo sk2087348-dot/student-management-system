@@ -1,4 +1,33 @@
-.vscode/
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Environment variables (never commit real credentials)
 .env
+.env.*
+!.env.example
+
+# IDE / Editor
+.vscode/
+.idea/
+
+# Testing & coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Local backup of original project
+backup_original/

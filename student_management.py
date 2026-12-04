@@ -1,594 +1,318 @@
+"""Command-line interface for the Student Management System."""
+
 import mysql.connector
 
+from db import get_connection
+from validators import (
+    escape_like_pattern,
+    validate_age,
+    validate_city,
+    validate_department,
+    validate_gender,
+    validate_name,
+    validate_student_id,
+)
 
-# ================= DATABASE CONNECTION =================
-
-try:
-    connection = mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password="526304",
-        database="management_system"
-    )
-
-    print("Database connected successfully!")
-
-    cursor = connection.cursor()
-
-except mysql.connector.Error as e:
-    print("Database connection failed:", e)
-    exit()
+STUDENT_COLUMNS = (
+    "student_id, name, age AS age, gender AS gender, city AS city, department"
+)
 
 
-# ================= ADD STUDENT =================
-
-def add_student():
-
-    # Name validation
-    while True:
-        name = input("Enter the name: ").strip()
-
-        if name and name.replace(" ", "").isalpha():
-            name = name.title()
-            break
-
-        print("Please enter a valid name!")
-
-    # Age validation
-    while True:
-        try:
-            age = int(input("Enter the age: "))
-
-            if 5 <= age <= 100:
-                break
-
-            print("Age must be between 5 and 100!")
-
-        except ValueError:
-            print("Please enter a valid number!")
-
-    # Gender validation
-    while True:
-        gender = input("Enter the gender (Male/Female): ").strip()
-
-        if gender.lower() in ["male", "female"]:
-            gender = gender.capitalize()
-            break
-
-        print("Please enter Male or Female!")
-
-    # City validation
-    while True:
-        city = input("Enter the city: ").strip()
-
-        if city and city.replace(" ", "").isalpha():
-            city = city.title()
-            break
-
-        print("Please enter a valid city name!")
-
-    # Department validation
-    while True:
-        department = input("Enter the department: ").strip()
-
-        if department and department.replace(" ", "").isalpha():
-            department = department.title()
-            break
-
-        print("Please enter a valid department!")
-
-    query = """
-    INSERT INTO students(name, age, gender, city, department)
-    VALUES(%s, %s, %s, %s, %s)
-    """
-
-    values = (name, age, gender, city, department)
-
-    try:
-        cursor.execute(query, values)
-        connection.commit()
-
-    except mysql.connector.Error as e:
-        connection.rollback()
-        print("Database error:", e)
-
-    else:
-        print("Student added successfully!")
-
-
-# ================= VIEW STUDENTS =================
-
-def view_students():
-
-    query = "SELECT * FROM students ORDER BY student_id ASC"
-
-    try:
-        cursor.execute(query)
-        students = cursor.fetchall()
-
-    except mysql.connector.Error as e:
-        print("Database error:", e)
-        return
-
-    if students:
-
-        print(
-            "\nID   Name                 Age   Gender   "
-            "City                 Department"
-        )
-        print("-" * 75)
-
-        for student in students:
-            print(
-                f"{student[0]:<4} "
-                f"{student[1]:<20} "
-                f"{student[2]:<5} "
-                f"{student[3]:<8} "
-                f"{student[4]:<20} "
-                f"{student[5]}"
-            )
-
-    else:
+def print_students_table(students):
+    """Display a list of student tuples in a formatted CLI table."""
+    if not students:
         print("No students found!")
-
-
-# ================= SEARCH BY NAME =================
-
-def search_student(name):
-
-    query = """
-    SELECT * FROM students
-    WHERE name LIKE %s
-    ORDER BY student_id ASC
-    """
-
-    try:
-        cursor.execute(query, (f"%{name}%",))
-        students = cursor.fetchall()
-
-    except mysql.connector.Error as e:
-        print("Database error:", e)
         return
 
-    if students:
-
-        print(
-            "\nID   Name                 Age   Gender   "
-            "City                 Department"
-        )
-        print("-" * 75)
-
-        for student in students:
-            print(
-                f"{student[0]:<4} "
-                f"{student[1]:<20} "
-                f"{student[2]:<5} "
-                f"{student[3]:<8} "
-                f"{student[4]:<20} "
-                f"{student[5]}"
-            )
-
-    else:
-        print("No student found with this name!")
-
-
-# ================= SEARCH BY ID =================
-
-def search_student_by_id(student_id):
-
-    query = "SELECT * FROM students WHERE student_id = %s"
-
-    try:
-        cursor.execute(query, (student_id,))
-        student = cursor.fetchone()
-
-    except mysql.connector.Error as e:
-        print("Database error:", e)
-        return
-
-    if student:
-
-        print(
-            "\nID   Name                 Age   Gender   "
-            "City                 Department"
-        )
-        print("-" * 75)
-
+    print(
+        "\nID   Name                 Age   Gender   "
+        "City                 Department"
+    )
+    print("-" * 78)
+    for student in students:
         print(
             f"{student[0]:<4} "
-            f"{student[1]:<20} "
+            f"{str(student[1]):<20} "
             f"{student[2]:<5} "
-            f"{student[3]:<8} "
-            f"{student[4]:<20} "
+            f"{str(student[3]):<8} "
+            f"{str(student[4]):<20} "
             f"{student[5]}"
         )
 
-    else:
-        print("Student ID not found!")
+
+def prompt_validated(prompt_text, validator_fn):
+    """Repeatedly prompt the user until validator_fn returns no error."""
+    while True:
+        raw_value = input(prompt_text)
+        cleaned, error = validator_fn(raw_value)
+        if not error:
+            return cleaned
+        print(error)
 
 
-# ================= DELETE STUDENT =================
+def student_exists(student_id):
+    """Return True if a student with student_id exists in MySQL."""
+    connection = None
+    cursor = None
+    try:
+        connection = get_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT student_id FROM students WHERE student_id = %s",
+            (student_id,),
+        )
+        return cursor.fetchone() is not None
+    except mysql.connector.Error as error:
+        print("Database error:", error)
+        return False
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+def add_student():
+    """Prompt for student details and insert a new record."""
+    name = prompt_validated("Enter the name: ", validate_name)
+    age = prompt_validated("Enter the age: ", validate_age)
+    gender = prompt_validated("Enter the gender (Male/Female/Other): ", validate_gender)
+    city = prompt_validated("Enter the city: ", validate_city)
+    department = prompt_validated("Enter the department: ", validate_department)
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            """
+            INSERT INTO students (name, age, gender, city, department)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (name, age, gender, city, department),
+        )
+        connection.commit()
+        print(f"Student added successfully! (ID: {cursor.lastrowid})")
+    except mysql.connector.Error as error:
+        if connection:
+            connection.rollback()
+        print("Database error:", error)
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+def view_students():
+    """Fetch and print all students ordered by ID."""
+    connection = None
+    cursor = None
+    try:
+        connection = get_connection()
+        cursor = connection.cursor()
+        cursor.execute(f"SELECT {STUDENT_COLUMNS} FROM students ORDER BY student_id ASC")
+        print_students_table(cursor.fetchall())
+    except mysql.connector.Error as error:
+        print("Database error:", error)
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+def search_student(name):
+    """Search students by partial name."""
+    escaped = escape_like_pattern(name.strip())
+    connection = None
+    cursor = None
+    try:
+        connection = get_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            f"""
+            SELECT {STUDENT_COLUMNS}
+            FROM students
+            WHERE name LIKE %s ESCAPE '\\\\'
+            ORDER BY student_id ASC
+            """,
+            (f"%{escaped}%",),
+        )
+        print_students_table(cursor.fetchall())
+    except mysql.connector.Error as error:
+        print("Database error:", error)
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+def search_student_by_id(student_id):
+    """Search for a single student by ID."""
+    connection = None
+    cursor = None
+    try:
+        connection = get_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            f"SELECT {STUDENT_COLUMNS} FROM students WHERE student_id = %s",
+            (student_id,),
+        )
+        student = cursor.fetchone()
+        if student:
+            print_students_table([student])
+        else:
+            print("Student ID not found!")
+    except mysql.connector.Error as error:
+        print("Database error:", error)
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+def update_field(student_id, column_name, new_value, label):
+    """Update a single validated field on a student record."""
+    allowed_columns = {"name", "age", "gender", "city", "department"}
+    if column_name not in allowed_columns:
+        raise ValueError("Invalid column name.")
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            f"UPDATE students SET {column_name} = %s WHERE student_id = %s",
+            (new_value, student_id),
+        )
+        connection.commit()
+        print(f"Student {label} updated successfully!")
+    except mysql.connector.Error as error:
+        if connection:
+            connection.rollback()
+        print("Database error:", error)
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
 
 def delete_student(student_id):
-
+    """Delete a student record after user confirmation."""
     if not student_exists(student_id):
         print("Student ID not found!")
         return
 
     while True:
-
         confirm = input(
             "Are you sure you want to delete this student? (y/n): "
         ).strip().lower()
-
         if confirm == "y":
             break
-
-        elif confirm == "n":
+        if confirm == "n":
             print("Delete cancelled!")
             return
+        print("Please enter y or n!")
 
+    connection = None
+    cursor = None
+    try:
+        connection = get_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            "DELETE FROM students WHERE student_id = %s",
+            (student_id,),
+        )
+        connection.commit()
+        if cursor.rowcount > 0:
+            print("Student deleted successfully!")
         else:
-            print("Please enter y or n!")
+            print("Student was not deleted!")
+    except mysql.connector.Error as error:
+        if connection:
+            connection.rollback()
+        print("Database error:", error)
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
 
-    query = "DELETE FROM students WHERE student_id = %s"
-
-    try:
-        cursor.execute(query, (student_id,))
-        connection.commit()
-
-    except mysql.connector.Error as e:
-        connection.rollback()
-        print("Database error:", e)
-        return
-
-    if cursor.rowcount > 0:
-        print("Student deleted successfully!")
-    else:
-        print("Student was not deleted!")
-
-
-# ================= UPDATE NAME =================
-
-def update_student(student_id, new_name):
-
-    if not student_exists(student_id):
-        print("Student ID not found!")
-        return
-
-    query = "UPDATE students SET name = %s WHERE student_id = %s"
-
-    try:
-        cursor.execute(query, (new_name, student_id))
-        connection.commit()
-
-    except mysql.connector.Error as e:
-        connection.rollback()
-        print("Database error:", e)
-        return
-
-    if cursor.rowcount > 0:
-        print("Student name updated successfully!")
-    else:
-        print("Student name was not changed!")
-
-
-# ================= UPDATE AGE =================
-
-def update_age(student_id):
-
-    check_query = "SELECT age FROM students WHERE student_id = %s"
-
-    try:
-        cursor.execute(check_query, (student_id,))
-        student = cursor.fetchone()
-
-    except mysql.connector.Error as e:
-        print("Database error:", e)
-        return
-
-    if student is None:
-        print("Student ID not found!")
-        return
-
-    while True:
-
-        try:
-            new_age = int(input("Enter new age: "))
-
-            if 5 <= new_age <= 100:
-                break
-
-            print("Age must be between 5 and 100!")
-
-        except ValueError:
-            print("Please enter a valid age!")
-
-    if new_age == student[0]:
-        print("New age is same as current age!")
-        return
-
-    query = "UPDATE students SET age = %s WHERE student_id = %s"
-
-    try:
-        cursor.execute(query, (new_age, student_id))
-        connection.commit()
-
-    except mysql.connector.Error as e:
-        connection.rollback()
-        print("Database error:", e)
-        return
-
-    if cursor.rowcount > 0:
-        print("Student age updated successfully!")
-    else:
-        print("Student age was not changed!")
-
-
-# ================= UPDATE GENDER =================
-
-def update_gender(student_id):
-
-    if not student_exists(student_id):
-        print("Student ID not found!")
-        return
-
-    while True:
-
-        gender = input(
-            "Enter new gender (Male/Female): "
-        ).strip()
-
-        if gender.lower() in ["male", "female"]:
-            gender = gender.capitalize()
-            break
-
-        print("Please enter Male or Female!")
-
-    query = "UPDATE students SET gender = %s WHERE student_id = %s"
-
-    values = (gender, student_id)
-
-    try:
-        cursor.execute(query, values)
-        connection.commit()
-
-    except mysql.connector.Error as e:
-        connection.rollback()
-        print("Database error:", e)
-        return
-
-    if cursor.rowcount > 0:
-        print("Student gender updated successfully!")
-    else:
-        print("Student gender was not changed!")
-
-
-# ================= UPDATE CITY =================
-
-def update_city(student_id):
-
-    if not student_exists(student_id):
-        print("Student ID not found!")
-        return
-
-    while True:
-
-        city = input("Enter new city: ").strip()
-
-        if city and city.replace(" ", "").isalpha():
-            city = city.title()
-            break
-
-        print("Please enter a valid city name!")
-
-    query = "UPDATE students SET city = %s WHERE student_id = %s"
-
-    values = (city, student_id)
-
-    try:
-        cursor.execute(query, values)
-        connection.commit()
-
-    except mysql.connector.Error as e:
-        connection.rollback()
-        print("Database error:", e)
-        return
-
-    if cursor.rowcount > 0:
-        print("Student city updated successfully!")
-    else:
-        print("Student city was not changed!")
-
-
-# ================= UPDATE DEPARTMENT =================
-
-def update_department(student_id):
-
-    if not student_exists(student_id):
-        print("Student ID not found!")
-        return
-
-    while True:
-
-        department = input("Enter new department: ").strip()
-
-        if department and department.replace(" ", "").isalpha():
-            department = department.title()
-            break
-
-        print("Please enter a valid department!")
-
-    query = """
-    UPDATE students
-    SET department = %s
-    WHERE student_id = %s
-    """
-
-    values = (department, student_id)
-
-    try:
-        cursor.execute(query, values)
-        connection.commit()
-
-    except mysql.connector.Error as e:
-        connection.rollback()
-        print("Database error:", e)
-        return
-
-    if cursor.rowcount > 0:
-        print("Student department updated successfully!")
-    else:
-        print("Student department was not changed!")
-
-
-# ================= GET STUDENT ID =================
-
-def get_student_id():
-
-    while True:
-
-        try:
-            student_id = int(input("Enter student ID: "))
-
-            if student_id > 0:
-                return student_id
-
-            print("Student ID must be greater than 0!")
-
-        except ValueError:
-            print("Please enter a valid student ID!")
-
-
-# ================= GET VALID NAME =================
-
-def get_valid_name():
-
-    while True:
-
-        name = input("Enter name: ").strip()
-
-        if name and name.replace(" ", "").isalpha():
-            return name.title()
-
-        print("Please enter a valid name!")
-
-
-# ================= CHECK STUDENT EXISTS =================
-
-def student_exists(student_id):
-
-    query = "SELECT student_id FROM students WHERE student_id = %s"
-
-    try:
-        cursor.execute(query, (student_id,))
-        return cursor.fetchone() is not None
-
-    except mysql.connector.Error as e:
-        print("Database error:", e)
-        return False
-
-
-# ================= SEARCH MENU =================
 
 def search_menu():
-
+    """Interactive menu for searching students."""
     while True:
-
         print("\n1. Search by Name")
         print("2. Search by ID")
         print("3. Back to Main Menu")
+        choice = input("Enter your choice: ").strip()
 
-        search_choice = input("Enter your choice: ")
-
-        if search_choice == "1":
-
-            name = get_valid_name()
+        if choice == "1":
+            name = prompt_validated("Enter name: ", validate_name)
             search_student(name)
-
-        elif search_choice == "2":
-
-            student_id = get_student_id()
+        elif choice == "2":
+            student_id = prompt_validated("Enter student ID: ", validate_student_id)
             search_student_by_id(student_id)
-
-        elif search_choice == "3":
-
+        elif choice == "3":
             break
-
         else:
-
             print("Invalid choice!")
 
 
-# ================= UPDATE MENU =================
-
 def update_menu():
-
-    student_id = get_student_id()
-
+    """Interactive menu for updating student fields."""
+    student_id = prompt_validated("Enter student ID: ", validate_student_id)
     if not student_exists(student_id):
         print("Student ID not found!")
         return
 
-    while True:
+    field_actions = {
+        "1": ("name", "Enter new name: ", validate_name, "name"),
+        "2": ("age", "Enter new age: ", validate_age, "age"),
+        "3": ("gender", "Enter new gender (Male/Female/Other): ", validate_gender, "gender"),
+        "4": ("city", "Enter new city: ", validate_city, "city"),
+        "5": ("department", "Enter new department: ", validate_department, "department"),
+    }
 
+    while True:
         print("\n1. Update Name")
         print("2. Update Age")
         print("3. Update Gender")
         print("4. Update City")
         print("5. Update Department")
         print("6. Back to Main Menu")
+        choice = input("Enter your choice: ").strip()
 
-        update_choice = input("Enter your choice: ")
-
-        if update_choice == "1":
-
-            new_name = get_valid_name()
-            update_student(student_id, new_name)
-
-        elif update_choice == "2":
-
-            update_age(student_id)
-
-        elif update_choice == "3":
-
-            update_gender(student_id)
-
-        elif update_choice == "4":
-
-            update_city(student_id)
-
-        elif update_choice == "5":
-
-            update_department(student_id)
-
-        elif update_choice == "6":
-
+        if choice == "6":
             break
-
+        if choice in field_actions:
+            col, prompt_text, validator_fn, label = field_actions[choice]
+            new_val = prompt_validated(prompt_text, validator_fn)
+            update_field(student_id, col, new_val, label)
         else:
-
             print("Invalid choice!")
 
 
-# ================= DELETE MENU =================
-
-def delete_menu():
-
-    student_id = get_student_id()
-    delete_student(student_id)
-
-
-# ================= MAIN MENU =================
-
 def main_menu():
+    """Run the interactive CLI menu loop."""
+    try:
+        conn = get_connection()
+        conn.close()
+        print("Database connected successfully!")
+    except (mysql.connector.Error, RuntimeError) as error:
+        print("Database connection failed:", error)
+        return
 
     while True:
-
         print("\n" + "=" * 45)
         print("       STUDENT MANAGEMENT SYSTEM")
         print("=" * 45)
-
         print("\n1. Add Student")
         print("2. View Students")
         print("3. Search Student")
@@ -596,48 +320,24 @@ def main_menu():
         print("5. Delete Student")
         print("6. Exit")
 
-        choice = input("Enter your choice: ")
-
+        choice = input("Enter your choice: ").strip()
         if choice == "1":
-
             add_student()
-
         elif choice == "2":
-
             view_students()
-
         elif choice == "3":
-
             search_menu()
-
         elif choice == "4":
-
             update_menu()
-
         elif choice == "5":
-
-            delete_menu()
-
+            student_id = prompt_validated("Enter student ID: ", validate_student_id)
+            delete_student(student_id)
         elif choice == "6":
-
             print("THANK YOU! Program exited.")
             break
-
         else:
-
             print("Invalid choice! Please enter 1 to 6.")
 
 
-# ================= PROGRAM START =================
-
-try:
-
+if __name__ == "__main__":
     main_menu()
-
-finally:
-
-    if connection.is_connected():
-        cursor.close()
-        connection.close()
-
-    print("Database connection closed.")
