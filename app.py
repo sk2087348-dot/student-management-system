@@ -10,6 +10,7 @@ import secrets
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request, session
 import mysql.connector
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash
 
 from db import get_connection
@@ -75,6 +76,9 @@ def create_app(test_config=None):
 
     if test_config:
         app.config.update(test_config)
+
+    if is_production and not app.config.get("TESTING"):
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     logging.basicConfig(
         level=logging.INFO,
@@ -694,7 +698,8 @@ app = create_app()
 
 if __name__ == "__main__":
     flask_env = os.getenv("FLASK_ENV", "development").strip().lower()
-    host = os.getenv("HOST", "127.0.0.1").strip()
+    default_host = "0.0.0.0" if flask_env == "production" else "127.0.0.1"
+    host = os.getenv("HOST", default_host).strip()
     port = int(os.getenv("PORT", "5000"))
     debug = _is_truthy(os.getenv("FLASK_DEBUG", "false"))
 

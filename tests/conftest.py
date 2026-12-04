@@ -29,30 +29,36 @@ def _connect_mysql_server():
 
 @pytest.fixture(scope="session")
 def setup_test_database():
-    """Create the isolated test database and students table once per test run."""
+    """Ensure the isolated test database and students table exist once per test run."""
     conn = _connect_mysql_server()
     cursor = conn.cursor()
-    cursor.execute(
-        f"CREATE DATABASE IF NOT EXISTS `{TEST_DB_NAME}` "
-        "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-    )
-    cursor.execute(f"USE `{TEST_DB_NAME}`")
-    cursor.execute(
-        """
-        CREATE TABLE IF NOT EXISTS students (
-            student_id INT NOT NULL AUTO_INCREMENT,
-            name VARCHAR(100) NOT NULL,
-            age INT NOT NULL,
-            gender VARCHAR(20) NOT NULL,
-            city VARCHAR(100) NOT NULL,
-            department VARCHAR(100) NOT NULL,
-            PRIMARY KEY (student_id)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-        """
-    )
-    conn.commit()
-    cursor.close()
-    conn.close()
+    try:
+        cursor.execute(f"USE `{TEST_DB_NAME}`")
+        cursor.execute("SELECT 1 FROM students LIMIT 1")
+        cursor.fetchall()
+    except mysql.connector.Error:
+        cursor.execute(
+            f"CREATE DATABASE IF NOT EXISTS `{TEST_DB_NAME}` "
+            "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+        )
+        cursor.execute(f"USE `{TEST_DB_NAME}`")
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS students (
+                student_id INT NOT NULL AUTO_INCREMENT,
+                name VARCHAR(100) NOT NULL,
+                age INT NOT NULL,
+                gender VARCHAR(20) NOT NULL,
+                city VARCHAR(100) NOT NULL,
+                department VARCHAR(100) NOT NULL,
+                PRIMARY KEY (student_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            """
+        )
+        conn.commit()
+    finally:
+        cursor.close()
+        conn.close()
 
     yield
 
@@ -61,11 +67,11 @@ def setup_test_database():
 
 @pytest.fixture
 def clean_students_table(setup_test_database):
-    """Truncate the test students table before each test for isolation."""
+    """Clear the test students table before each test for isolation."""
     conn = _connect_mysql_server()
     cursor = conn.cursor()
     cursor.execute(f"USE `{TEST_DB_NAME}`")
-    cursor.execute("TRUNCATE TABLE students")
+    cursor.execute("DELETE FROM students")
     conn.commit()
     cursor.close()
     conn.close()

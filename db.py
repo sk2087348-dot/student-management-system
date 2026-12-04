@@ -30,7 +30,7 @@ def get_db_config(database=None):
     except ValueError as exc:
         raise RuntimeError("DB_PORT must be a valid integer.") from exc
 
-    return {
+    config = {
         "host": host,
         "port": port,
         "user": user,
@@ -38,6 +38,14 @@ def get_db_config(database=None):
         "database": db_name,
         "charset": "utf8mb4",
     }
+
+    if os.getenv("DB_SSL", "false").strip().lower() in {"1", "true", "yes", "on"}:
+        config["ssl_disabled"] = False
+        ssl_ca = os.getenv("DB_SSL_CA", "").strip()
+        if ssl_ca:
+            config["ssl_ca"] = ssl_ca
+
+    return config
 
 
 def get_connection(database=None):
